@@ -329,6 +329,77 @@ module.exports = function(Bookshelf) {
               expect(organization.related('members').length).to.be.above(0);
             });
         });
+
+        it('hydrates identical results for the array, map and dot notation withRelated spellings', function() {
+          var spellings = [
+            ['authors.ownPosts'],
+            [{'authors.ownPosts': function() {}}],
+            ['authors', 'authors.ownPosts']
+          ];
+
+          return Promise.map(spellings, function(withRelated) {
+            return new Site({id: 1}).fetch({withRelated: withRelated}).then(function(site) {
+              return json(site);
+            });
+          }).spread(function(arrayForm, mapForm, dotForm) {
+            expect(mapForm).to.eql(arrayForm);
+            expect(dotForm).to.eql(arrayForm);
+          });
+        });
+
+        it('hydrates identical collection results for every withRelated spelling', function() {
+          var spellings = [
+            ['authors.ownPosts'],
+            [{'authors.ownPosts': function() {}}],
+            ['authors', 'authors.ownPosts']
+          ];
+
+          return Promise.map(spellings, function(withRelated) {
+            return Site.forge()
+              .fetchAll({withRelated: withRelated})
+              .then(function(sites) {
+                return json(sites);
+              });
+          }).spread(function(arrayForm, mapForm, dotForm) {
+            expect(mapForm).to.eql(arrayForm);
+            expect(dotForm).to.eql(arrayForm);
+          });
+        });
+
+        it('carries the transaction context into eager loaded relation queries', function() {
+          var queries = [];
+          var knex = Bookshelf.knex;
+          var listener = function(query) {
+            if (query.sql.startsWith('select')) queries.push(query);
+          };
+          knex.on('query', listener);
+
+          return Bookshelf.transaction(function(t) {
+            return new Site({id: 1}).fetch({transacting: t, withRelated: ['authors.ownPosts']}).then(function(site) {
+              expect(site.related('authors').length).to.be.above(0);
+
+              // Three SELECTs are issued: site, eager authors and eager posts,
+              // and every one of them must run on the transaction connection.
+              expect(queries).to.have.lengthOf(3);
+              expect(t.client.transacting).to.equal(true);
+              queries.forEach(function(query) {
+                expect(query.__knexTxId).to.equal(queries[0].__knexTxId);
+              });
+
+              return Site.forge()
+                .fetchAll({transacting: t, withRelated: ['authors']})
+                .then(function(sites) {
+                  expect(sites.length).to.be.above(0);
+                  expect(queries).to.have.lengthOf(5);
+                  queries.forEach(function(query) {
+                    expect(query.__knexTxId).to.equal(queries[0].__knexTxId);
+                  });
+                });
+            });
+          }).finally(function() {
+            knex.off('query', listener);
+          });
+        });
       });
 
       describe('Nested Eager Loading - Models', function() {
