@@ -28,6 +28,7 @@ describe('Unit Tests', function() {
   require('./unit/events')();
   require('./unit/sync')();
   require('./unit/model')();
+  require('./unit/helpers')();
 });
 
 describe('Integration Tests', function() {
